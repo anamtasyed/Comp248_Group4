@@ -13,7 +13,6 @@ from langchain_groq import ChatGroq
 from langchain_core.prompts import ChatPromptTemplate
 from langchain_text_splitters import RecursiveCharacterTextSplitter
 
-# Automatically loads the .env file in the same directory as this script
 env_path = Path(__file__).resolve().parent / ".env"
 load_dotenv(dotenv_path=env_path)
 
@@ -21,18 +20,15 @@ GROQ_API_KEY = os.getenv("GROQ_API_KEY")
 TAVILY_API_KEY = os.getenv("TAVILY_API_KEY")
 
 
-class BeautySearchAgent:
+class WebSearchAgent:
     """
-    Search Agent for COMP 248 Group 4 (Beauty Products Inquiries).
-    Responsible for query optimization, external web search, document processing,
-    and returning structured evidence compatible with Ebana's Planner and LangGraph state.
+    Web Search Agent (with Web Tool) for COMP 248 Group 4 - Beauty Products Inquiries.
     """
 
     def __init__(self, max_results: int = 3):
         if not GROQ_API_KEY:
             raise RuntimeError(f"GROQ_API_KEY was not found in {env_path}. Check your .env file.")
 
-        # Verified Groq LLM from COMP 248 lab setup
         self.llm = ChatGroq(
             model="openai/gpt-oss-20b",
             temperature=0.1,
@@ -40,7 +36,6 @@ class BeautySearchAgent:
             api_key=GROQ_API_KEY,
         )
 
-        # Text splitter matching COMP 248 lab configuration
         self.splitter = RecursiveCharacterTextSplitter(
             chunk_size=1000,
             chunk_overlap=100,
@@ -54,12 +49,11 @@ class BeautySearchAgent:
         )
 
     def optimize_query(self, user_query: str) -> str:
-        """Rewrites a user's beauty question into a focused cosmetic/INCI search query."""
         prompt = ChatPromptTemplate.from_messages(
             [
                 (
                     "system",
-                    "You are a beauty research search specialist. Rewrite the user's "
+                    "You are a beauty research web search specialist. Rewrite the user's "
                     "question into a concise, high-precision web search query focusing on "
                     "cosmetic ingredients (INCI), product formulation, safety, or reviews. "
                     "Return ONLY the search query text, nothing else.",
@@ -72,14 +66,12 @@ class BeautySearchAgent:
         return response.content.strip()
 
     def _extract_domain(self, url: str) -> str:
-        """Extracts clean domain name for source provenance."""
         try:
             return urlparse(url).netloc.replace("www.", "")
         except Exception:
             return "unknown"
 
     def process_url_content(self, url: str) -> List[str]:
-        """Loads and splits full webpage content using WebBaseLoader when deeper context is needed."""
         try:
             loader = WebBaseLoader(url)
             docs = loader.load()
@@ -92,15 +84,8 @@ class BeautySearchAgent:
             return []
 
     def run(self, task_id: str, user_query: str, deep_scrape: bool = False) -> List[Dict[str, Any]]:
-        """
-        Core Search Agent execution pipeline:
-        1. Optimize search query via Groq LLM
-        2. Search external web via Tavily Search API
-        3. Optional deep document processing via WebBaseLoader + TextSplitter
-        4. Format results into structured schema for LangGraph state & Knowledge Base
-        """
         optimized_query = self.optimize_query(user_query)
-        print(f"[Search Agent] Optimized Query: {optimized_query}")
+        print(f"[Web Search Agent] Optimized Query: {optimized_query}")
 
         structured_results = []
         timestamp = datetime.now(timezone.utc).isoformat()
@@ -111,7 +96,6 @@ class BeautySearchAgent:
                 url = item.get("url", "")
                 snippet = item.get("content", "")
 
-                # Automatically trigger deep scrape if snippet is very short or deep_scrape=True
                 should_scrape = deep_scrape or (len(snippet) < 120 and bool(url))
                 extra_chunks = self.process_url_content(url) if should_scrape else []
                 combined_text = "\n".join(extra_chunks) if extra_chunks else snippet
@@ -122,7 +106,8 @@ class BeautySearchAgent:
                     {
                         "result_id": f"res_{result_hash}",
                         "task_id": task_id,
-                        "title": item.get("title", f"Beauty Search Result {idx + 1}"),
+                        "agent_name": "WebSearchAgent",
+                        "title": item.get("title", f"Beauty Web Result {idx + 1}"),
                         "url": url,
                         "content_snippet": combined_text,
                         "source_domain": self._extract_domain(url),
@@ -131,8 +116,7 @@ class BeautySearchAgent:
                     }
                 )
         else:
-            # Fallback if TAVILY_API_KEY is missing
-            print("[Search Agent] TAVILY_API_KEY not found. Running fallback WebBaseLoader demo...")
+            print("[Web Search Agent] TAVILY_API_KEY not found. Running fallback WebBaseLoader demo...")
             fallback_url = "https://wikipedia.org"
             chunks = self.process_url_content(fallback_url)
             for idx, chunk_text in enumerate(chunks):
@@ -140,6 +124,7 @@ class BeautySearchAgent:
                     {
                         "result_id": f"res_fallback_{idx}",
                         "task_id": task_id,
+                        "agent_name": "WebSearchAgent",
                         "title": "Cosmetics Reference Overview",
                         "url": fallback_url,
                         "content_snippet": chunk_text,
@@ -152,16 +137,13 @@ class BeautySearchAgent:
         return structured_results
 
     def run_from_plan(self, request: Any, plan: Any) -> Dict[str, Any]:
-        """
-        Integration adapter for Ebana's Planner Request & Plan objects.
-        Satisfies Plan.success_criteria by returning structured evidence plus explicit status/limitations.
-        """
         routes = getattr(plan, "routes", [])
-        if "search" not in routes:
+        if "search" not in routes and "web_search" not in routes:
             return {
                 "status": "skipped",
+                "agent": "WebSearchAgent",
                 "results": [],
-                "limitations": "Search route was not requested by the Planner.",
+                "limitations": "Web search route was not requested by the Planner.",
             }
 
         product_names = getattr(request, "product_names", None) or []
@@ -181,6 +163,7 @@ class BeautySearchAgent:
             )
             return {
                 "status": "success" if results else "empty",
+                "agent": "WebSearchAgent",
                 "task_instruction": getattr(plan, "tasks", {}).get("search", ""),
                 "results": results,
                 "limitations": limitations,
@@ -188,44 +171,10 @@ class BeautySearchAgent:
         except Exception as e:
             return {
                 "status": "error",
+                "agent": "WebSearchAgent",
                 "results": [],
-                "limitations": f"Search retrieval failed: {str(e)}",
+                "limitations": f"Web search retrieval failed: {str(e)}",
             }
 
 
-# Standalone test demonstrating both direct execution and Planner integration
-if __name__ == "__main__":
-    from dataclasses import dataclass
-
-    @dataclass
-    class MockRequest:
-        request_id: str
-        user_question: str
-        product_names: List[str] = None
-
-    @dataclass
-    class MockPlan:
-        request_id: str
-        routes: List[str]
-        tasks: Dict[str, str]
-
-    agent = BeautySearchAgent(max_results=3)
-
-    sample_req = MockRequest(
-        request_id="demo-2",
-        user_question="What are the latest reviews and ingredient safety notes?",
-        product_names=["The Ordinary Niacinamide 10% + Zinc 1%"],
-    )
-    sample_plan = MockPlan(
-        request_id="demo-2",
-        routes=["search"],
-        tasks={"search": "Find relevant current public information with URLs and dates."},
-    )
-
-    output = agent.run_from_plan(sample_req, sample_plan)
-    print(f"\n--- Planner Integration Status: {output['status']} ---")
-    print(f"Limitations: {output['limitations']}\n")
-    for res in output["results"]:
-        print(f"ID: {res['result_id']} | Domain: {res['source_domain']}")
-        print(f"URL: {res['url']}")
-        print(f"Snippet: {res['content_snippet'][:200]}...\n")
+BeautySearchAgent = WebSearchAgent
