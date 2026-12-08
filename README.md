@@ -31,6 +31,22 @@ The scores are saved in records_store.db.
 - quality_agent.py: Quality Agent
 - factsearch.py: builds the knowledge base from the PDFs
 
+## Requirements
+
+- Python 3.12
+- A free Groq API key (console.groq.com)
+- A free Tavily API key (tavily.com), optional
+
+Main libraries (all versions are in requirements.txt):
+
+- LangChain 1.5.2
+- LangGraph 1.2.22
+- Groq (langchain-groq 1.2.1), model: openai/gpt-oss-20b
+- ChromaDB 1.5.9
+- Sentence Transformers 6.3.0 (all-MiniLM-L6-v2)
+- Streamlit 1.67.0
+- SQLite (built into Python)
+
 
 ## Setup
 
