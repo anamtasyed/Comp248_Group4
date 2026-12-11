@@ -18,7 +18,7 @@ from langchain_classic.chains.combine_documents import create_stuff_documents_ch
 # 1. Configuration
 BASE_DIR = Path(__file__).resolve().parent
 # Load environment variables
-DATA_FOLDER = (BASE_DIR / "knowledge-base" / "research-articles")
+DATA_FOLDER = BASE_DIR
 load_dotenv(BASE_DIR/ ".env", override=True)
 
 GROQ_API_KEY = os.getenv("GROQ_API_KEY")
