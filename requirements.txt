@@ -69,7 +69,7 @@ narwhals==2.29.0
 networkx==3.7
 numpy==2.5.5
 oauthlib==4.0.1
-onnxruntime==1.32.0
+onnxruntime
 opentelemetry-api==1.45.2
 opentelemetry-exporter-otlp-common==0.66b2
 opentelemetry-exporter-otlp-proto-common==1.45.2
